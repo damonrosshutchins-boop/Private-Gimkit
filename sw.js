@@ -174,7 +174,7 @@ function rewriteTargetHtml(response, requestUrl) {
         '<script src="' +
         location.origin +
         (self.__PRIVATE_GIMKIT_BASE__ || "/Private-Gimkit/") +
-        'injector.js?v=1" defer></script>';
+        'injector.js?v=2" defer></script>';
       rewritten = rewritten.replace(
         /<\/body\s*>/i,
         bridge + injector + "</body>"
