@@ -1,0 +1,37 @@
+# Private Gimkit
+
+A private, password-gated proxy for [the Gimkit join page](https://www.gimkit.com/join).
+
+The gateway asks for the password `kitgim`, then opens Gimkit through a
+service-worker proxy. It uses its own dedicated Bare Worker
+(`https://private-gimkit-bare.damonrosshutchins.workers.dev/`); GitHub Pages
+only serves the static page and proxy assets.
+
+## How it works
+
+- `index.html` is the password gate. The password is checked against a SHA-256
+  hash in the page, then the service worker is unlocked for this browser.
+- `sw.js` stores the unlocked state in Cache Storage and refuses top-level
+  navigation to the proxy prefix until it is unlocked.
+- `services/dynamic/` contains the self-hosted Dynamic proxy worker and client.
+  The Pages workflow copies it to `/work/`.
+
+## Deploy
+
+Push to `main`; `.github/workflows/pages.yml` rebuilds and deploys the Pages
+site. GitHub Pages must be set to **GitHub Actions** as its source. Deploy the
+Bare transport separately from `bare-worker/` with Wrangler.
+
+## Third-party scripts
+
+This repository does **not** contain, auto-run, or provide an inject button for
+the Gimkit script supplied in chat. Running obfuscated third-party scripts can
+access your Gimkit session, load remote code, violate Gimkit's rules, and get
+your account banned. Use only code you understand and are authorized to run.
+
+## Security note
+
+This is a casual access gate, not server-side authentication. Anyone who can
+run JavaScript in the page, or write the same Cache Storage entry from the
+browser console, can bypass the gate. The password hash is public in the page
+source. Use a server-side login if the content needs real access control.
