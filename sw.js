@@ -134,6 +134,22 @@ function rewriteTargetHtml(response, requestUrl) {
           return attribute + "=" + quote + routeTarget(target) + quote;
         }
       );
+
+      const bridge =
+        '<script data-private-gimkit-join>(function(){' +
+        'document.addEventListener("click",function(event){' +
+        'var target=event.target;' +
+        'if(!target||!target.closest)return;' +
+        'var control=target.closest("div[type=secondary]");' +
+        'if(!control||control.textContent.trim()!=="Join")return;' +
+        'var input=document.querySelector("input[placeholder=\\"Game Code\\"]");' +
+        'if(!input||!input.value)return;' +
+        'event.preventDefault();event.stopPropagation();' +
+        'input.focus();' +
+        'input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",keyCode:13,which:13,bubbles:true,cancelable:true}));' +
+        '},true);' +
+        '})();</script>';
+      rewritten = rewritten.replace(/<\/body\s*>/i, bridge + "</body>");
     }
 
     const headers = new Headers(response.headers);
