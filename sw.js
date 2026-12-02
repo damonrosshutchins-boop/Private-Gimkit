@@ -43,6 +43,21 @@ function decodeProxyPath(value) {
     .join("");
 }
 
+function decodeRelativePath(value) {
+  return decodeURIComponent(value)
+    .split("")
+    .map((character, index) =>
+      index % 2 === 0
+        ? String.fromCharCode(character.charCodeAt(0) ^ 2)
+        : character
+    )
+    .join("");
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function targetOriginFor(requestUrl) {
   try {
     const config = self.__dynamic$config;
@@ -94,6 +109,43 @@ function rewriteTargetHtml(response, requestUrl) {
           );
         }
       );
+
+      // Dynamic rewrites some relative stylesheet links into short encoded
+      // paths. Turn those back into absolute target URLs before proxying.
+      const encodedLink = new RegExp(
+        "(src|href|action|data)=([\"'])" +
+          escapeRegExp(prefix) +
+          "([^\"']+)\\2",
+        "gi"
+      );
+      rewritten = rewritten.replace(
+        encodedLink,
+        (match, attribute, quote, rest) => {
+          try {
+            if (/^https?:/i.test(decodeProxyPath(rest))) return match;
+            const relative = decodeRelativePath(rest);
+            if (
+              !relative ||
+              relative.startsWith("/") ||
+              relative.startsWith("http") ||
+              !relative.includes(".") ||
+              /[\s"'<>]/.test(relative)
+            ) {
+              return match;
+            }
+            return (
+              attribute +
+              "=" +
+              quote +
+              prefix +
+              encodeTarget(new URL(relative, targetOrigin + "/").href) +
+              quote
+            );
+          } catch (_) {
+            return match;
+          }
+        }
+      );
     }
 
     const headers = new Headers(response.headers);
@@ -104,6 +156,60 @@ function rewriteTargetHtml(response, requestUrl) {
       headers,
     });
   });
+}
+
+function rewriteTargetAssetText(response, requestUrl) {
+  const type = (response.headers.get("content-type") || "").toLowerCase();
+  if (
+    !type.includes("javascript") &&
+    !type.includes("ecmascript") &&
+    !type.includes("text/css")
+  ) {
+    return response;
+  }
+
+  const targetOrigin = targetOriginFor(requestUrl);
+  if (!targetOrigin) return response;
+
+  return response.clone().text().then((text) => {
+    const prefix = self.__dynamic$config.prefix;
+    let rewritten = text.replace(
+      /(["'`])\/assets\/([^"'`\s]+)\1/g,
+      (match, quote, path) =>
+        quote +
+        prefix +
+        encodeTarget(new URL("/assets/" + path, targetOrigin).href) +
+        quote
+    );
+
+    if (type.includes("text/css")) {
+      rewritten = rewritten.replace(
+        /url\(\s*(["']?)\/assets\/([^"')]+)\1\s*\)/gi,
+        (match, quote, path) =>
+          "url(" +
+          quote +
+          prefix +
+          encodeTarget(new URL("/assets/" + path, targetOrigin).href) +
+          quote +
+          ")"
+      );
+    }
+
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(rewritten, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  });
+}
+
+function rewriteTargetResponse(response, requestUrl) {
+  if ((response.headers.get("content-type") || "").includes("text/html")) {
+    return rewriteTargetHtml(response, requestUrl);
+  }
+  return rewriteTargetAssetText(response, requestUrl);
 }
 
 function allowedHost(value) {
@@ -253,7 +359,7 @@ self.addEventListener("fetch", (event) => {
 
       if (await dynamic.route(event)) {
         const response = await dynamic.fetch(event);
-        return await rewriteTargetHtml(response, event.request.url);
+        return await rewriteTargetResponse(response, event.request.url);
       }
 
       return await fetch(event.request);
