@@ -20,6 +20,7 @@
   var textarea;
   var status;
   var runButton;
+  var activeRun = 0;
 
   function acknowledged() {
     try {
@@ -54,6 +55,8 @@
   }
 
   function closePanel() {
+    activeRun += 1;
+    runButton.disabled = false;
     panel.hidden = true;
     setStatus("", false);
   }
@@ -88,23 +91,65 @@
     return prefix + message;
   }
 
-  function evaluate(code) {
-    var parseError = null;
-    try {
-      // Compile first without running: this tells a real parse failure apart
-      // from a SyntaxError thrown by the code at runtime, which must not be
-      // retried (retrying would execute side effects twice).
-      new Function(code);
-    } catch (error) {
-      parseError = error;
+  function evaluateModule(code) {
+    if (
+      typeof Blob !== "function" ||
+      typeof URL === "undefined" ||
+      !URL.createObjectURL
+    ) {
+      throw new Error("ES modules are not supported in this browser.");
     }
 
-    if (!parseError) return (0, eval)(code);
-    if (parseError.name !== "SyntaxError") throw parseError;
+    var blob = new Blob([code], { type: "text/javascript" });
+    var url = URL.createObjectURL(blob);
+    return import(url).then(
+      function () {
+        return undefined;
+      },
+      function (error) {
+        throw error;
+      }
+    ).finally(function () {
+      URL.revokeObjectURL(url);
+    });
+  }
 
-    // Scripts cannot use top-level await or return. Retry those snippets
-    // inside an async function so common console-style code still works.
-    return (0, eval)("(async function(){\n" + code + "\n})()");
+  function evaluateAsyncScript(code) {
+    var source = "(async function(){\n" + code + "\n})()";
+    try {
+      new Function(source);
+    } catch (error) {
+      if (!error || error.name !== "SyntaxError") throw error;
+      // Static import/export and import.meta are module-only syntax.
+      return evaluateModule(code);
+    }
+    return (0, eval)(source);
+  }
+
+  var PARSE_ONLY = "__private_gimkit_parse_only__";
+
+  function parseScript(code) {
+    try {
+      // Parse with eval, but throw before any user statement can run. If the
+      // script parses, the first statement throws our sentinel; if it does
+      // not parse, eval throws a SyntaxError without executing user code.
+      // This correctly rejects top-level return, await, and module syntax.
+      (0, eval)('throw "' + PARSE_ONLY + '";\n' + code);
+      return null;
+    } catch (error) {
+      if (error === PARSE_ONLY) return null;
+      if (error && error.name === "SyntaxError") return error;
+      throw error;
+    }
+  }
+
+  function evaluate(code) {
+    var parseError = parseScript(code);
+    if (!parseError) return (0, eval)(code);
+
+    // Scripts cannot use top-level await, return, or module syntax. Retry
+    // those snippets in a wrapper so common console-style code still works.
+    return evaluateAsyncScript(code);
   }
 
   function run() {
@@ -113,6 +158,11 @@
       setStatus("Paste some JavaScript first.", true);
       return;
     }
+
+    var runId = (activeRun += 1);
+    var isCurrent = function () {
+      return runId === activeRun;
+    };
 
     setStatus("Running...", false);
     runButton.disabled = true;
@@ -125,23 +175,25 @@
         setStatus("Code started; waiting for its promise...", false);
         var settled = false;
         var timer = setTimeout(function () {
-          if (settled) return;
+          if (settled || !isCurrent()) return;
           runButton.disabled = false;
           setStatus("The code is still running. Run is available again.", false);
         }, 15000);
         Promise.resolve(result).then(
           function (value) {
+            if (!isCurrent()) return;
             settled = true;
             clearTimeout(timer);
             setStatus(describe(value), false);
           },
           function (error) {
+            if (!isCurrent()) return;
             settled = true;
             clearTimeout(timer);
             setStatus(errorText(error, "Async error: "), true);
           }
         ).finally(function () {
-          runButton.disabled = false;
+          if (isCurrent()) runButton.disabled = false;
         });
       } else {
         setStatus(describe(result), false);
@@ -219,7 +271,7 @@
       '<section class="panel" data-panel hidden aria-label="JavaScript injector">' +
       '<div class="panel-head"><h2 class="panel-title">Inject JavaScript</h2>' +
       '<button class="close" type="button" data-close aria-label="Close injector">&times;</button></div>' +
-      '<p class="tip">Paste code below, then press Run. Return values appear here; console output stays in DevTools. Only run code you wrote or fully trust.</p>' +
+      '<p class="tip">Paste code below, then press Run. Supports scripts and ES modules; return values appear here; console output stays in DevTools. Only run code you wrote or fully trust.</p>' +
       '<label class="sr" for="private-gimkit-code">JavaScript code</label>' +
       '<textarea id="private-gimkit-code" data-code spellcheck="false" ' +
       'placeholder="// Paste JavaScript here"></textarea>' +
@@ -257,6 +309,8 @@
     });
     root.querySelector("[data-cancel]").addEventListener("click", hideDisclaimer);
     root.querySelector("[data-clear]").addEventListener("click", function () {
+      activeRun += 1;
+      runButton.disabled = false;
       textarea.value = "";
       setStatus("", false);
       textarea.focus();

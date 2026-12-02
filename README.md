@@ -35,6 +35,11 @@ user must acknowledge it before the paste box opens. Only run code you wrote or
 fully trust. Running unauthorized scripts can violate Gimkit's rules and get
 your account banned.
 
+The runner accepts browser scripts, including top-level `await` and `return`.
+Code with ES module syntax is executed as a blob module, so static/relative
+imports may be limited by normal browser module rules. CommonJS `require` is
+not available in browsers.
+
 ## Security note
 
 The Bare Worker only accepts Gimkit targets. Its CORS policy is intentionally
