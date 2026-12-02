@@ -12,6 +12,7 @@
  */
 
 const VERSIONS = ["v2", "v3"];
+const ALLOWED_REMOTE_HOSTS = ["gimkit.com", "gimkit.net"];
 const BARE_PATH = /^\/v([23])(\/.*)?$/;
 const SPLIT_HEADER_SIZE = 3000;
 const EMPTY_STATUS = new Set([101, 204, 205, 304]);
@@ -155,6 +156,17 @@ function targetHeadersFrom(bareHeaders, forwardHeaders, request) {
   return headers;
 }
 
+function assertAllowedRemote(url) {
+  const host = url.hostname.toLowerCase();
+  if (
+    !ALLOWED_REMOTE_HOSTS.some(
+      (allowed) => host === allowed || host.endsWith("." + allowed)
+    )
+  ) {
+    throw new Error("This transport is limited to Gimkit targets.");
+  }
+}
+
 function remoteUrlFromV2Headers(headers, allowWebSocket = false) {
   const protocol = headers.get("x-bare-protocol");
   const host = headers.get("x-bare-host");
@@ -172,7 +184,11 @@ function remoteUrlFromV2Headers(headers, allowWebSocket = false) {
   if (!/^\d+$/.test(port)) {
     throw new Error("x-bare-port was not a valid integer.");
   }
-  return new URL(`${protocol}//${host}:${port}${path.startsWith("/") ? path : `/${path}`}`);
+  const remote = new URL(
+    `${protocol}//${host}:${port}${path.startsWith("/") ? path : `/${path}`}`
+  );
+  assertAllowedRemote(remote);
+  return remote;
 }
 
 function remoteUrlFromV3Headers(headers) {
@@ -182,6 +198,7 @@ function remoteUrlFromV3Headers(headers) {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw new Error("Only http and https targets are supported.");
     }
+    assertAllowedRemote(url);
     return url;
   }
   return remoteUrlFromV2Headers(headers);

@@ -126,7 +126,6 @@ function rewriteTargetAssetText(response, requestUrl) {
   if (!targetOrigin) return response;
 
   return response.clone().text().then((text) => {
-    const prefix = self.__dynamic$config.prefix;
     let rewritten = text.replace(
       /(["'`])\/assets\/([^"'`\s]+)\1/g,
       (match, quote, path) =>
@@ -193,7 +192,14 @@ async function requestedTarget(request) {
     }
     return null;
   }
-  if (!rest || rest.startsWith("caches/") || /%2f/i.test(rest)) return null;
+  if (!rest || rest.startsWith("caches/")) return null;
+
+  try {
+    const decoded = decodeProxyPath(rest);
+    if (/^https?:\/\//i.test(decoded)) return decoded;
+  } catch (_) {
+    // Fall through to Dynamic's decoder for non-absolute paths.
+  }
 
   try {
     return dynamic.url.decode(rest);

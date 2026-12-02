@@ -2,7 +2,7 @@
 
 A private, password-gated proxy for [the Gimkit join page](https://www.gimkit.com/join).
 
-The gateway asks for the password `kitgim`, then opens Gimkit through a
+The gateway asks for the private password, then opens Gimkit through a
 service-worker proxy. It uses its own dedicated Bare Worker
 (`https://private-gimkit-bare.damonrosshutchins.workers.dev/`); GitHub Pages
 only serves the static page and proxy assets.
