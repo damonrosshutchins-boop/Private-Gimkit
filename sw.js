@@ -32,7 +32,23 @@ function encodeTarget(value) {
   );
 }
 
-function rewriteTargetHtml(response) {
+function targetOriginFor(requestUrl) {
+  try {
+    const config = self.__dynamic$config;
+    const url = new URL(requestUrl);
+    const rest = url.pathname.slice(config.prefix.length);
+    if (rest === "route") {
+      const target = url.searchParams.get("url");
+      return target ? new URL(target).origin : null;
+    }
+    if (!rest || rest.startsWith("caches/")) return null;
+    return new URL(dynamic.url.decode(rest)).origin;
+  } catch (_) {
+    return null;
+  }
+}
+
+function rewriteTargetHtml(response, requestUrl) {
   const type = response.headers.get("content-type") || "";
   if (!type.toLowerCase().includes("text/html")) return response;
 
@@ -42,11 +58,32 @@ function rewriteTargetHtml(response) {
     }
 
     const prefix = self.__dynamic$config.prefix;
-    const rewritten = html.replace(
+    const targetOrigin = targetOriginFor(requestUrl);
+    let rewritten = html.replace(
       /(src|href|action|data)=(["'])(https?:\/\/(?:[^"']*\.)?(?:gimkit\.com|gimkit\.net)(?:\/[^"']*)?)\2/gi,
       (match, attribute, quote, url) =>
         attribute + "=" + quote + prefix + encodeTarget(url) + quote
     );
+
+    // Gimkit emits root-relative asset URLs such as /assets/index.js. Those
+    // would otherwise hit the Pages origin instead of this scoped worker.
+    if (targetOrigin) {
+      const prefixPath = prefix.replace(/^\//, "");
+      rewritten = rewritten.replace(
+        /(src|href|action|data)=(["'])\/(?!\/)([^"']*)\2/gi,
+        (match, attribute, quote, path) => {
+          if (path.startsWith(prefixPath)) return match;
+          return (
+            attribute +
+            "=" +
+            quote +
+            prefix +
+            encodeTarget(new URL(path, targetOrigin).href) +
+            quote
+          );
+        }
+      );
+    }
 
     const headers = new Headers(response.headers);
     headers.delete("content-length");
@@ -205,7 +242,7 @@ self.addEventListener("fetch", (event) => {
 
       if (await dynamic.route(event)) {
         const response = await dynamic.fetch(event);
-        return await rewriteTargetHtml(response);
+        return await rewriteTargetHtml(response, event.request.url);
       }
 
       return await fetch(event.request);
