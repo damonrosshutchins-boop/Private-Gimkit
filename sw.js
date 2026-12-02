@@ -138,17 +138,37 @@ function rewriteTargetHtml(response, requestUrl) {
       const bridge =
         '<script data-private-gimkit-join>(function(){' +
         'window.__privateGimkitJoinBridge=1;' +
-        'document.addEventListener("mousedown",function(event){' +
-        'var target=event.target;' +
-        'if(!target||!target.closest)return;' +
-        'var control=target.closest("div[type=secondary]");' +
-        'if(!control||control.textContent.trim()!=="Join")return;' +
+        'window.__privateGimkitJoinClicks=0;' +
+        'var last="";' +
+        'document.addEventListener("input",function(event){' +
+        'if(event.target&&event.target.tagName==="INPUT")last=event.target.value;' +
+        '},true);' +
+        'function submit(event){' +
+        'window.__privateGimkitJoinClicks++;' +
         'var input=document.querySelector("input");' +
-        'if(!input||!input.value)return;' +
+        'var code=(input&&input.value)||last;' +
+        'if(!input||!code)return;' +
         'event.preventDefault();event.stopPropagation();' +
+        'try{' +
+        'var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;' +
+        'setter.call(input,code);' +
+        'input.dispatchEvent(new Event("input",{bubbles:true}));' +
+        '}catch(_){}' +
         'input.focus();' +
         'input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",keyCode:13,which:13,bubbles:true,cancelable:true}));' +
-        '},true);' +
+        '}' +
+        'function wire(){' +
+        'var list=document.querySelectorAll("div[type=secondary]");' +
+        'for(var i=0;i<list.length;i++){' +
+        'var control=list[i];' +
+        'if(control.__privateWired||control.textContent.trim()!=="Join")continue;' +
+        'control.__privateWired=true;' +
+        'control.addEventListener("mousedown",submit,true);' +
+        'control.addEventListener("click",submit,true);' +
+        '}' +
+        '}' +
+        'new MutationObserver(wire).observe(document.documentElement,{childList:true,subtree:true});' +
+        'wire();' +
         '})();</script>';
       rewritten = rewritten.replace(/<\/body\s*>/i, bridge + "</body>");
     }
