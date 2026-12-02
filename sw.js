@@ -137,12 +137,13 @@ function rewriteTargetHtml(response, requestUrl) {
 
       const bridge =
         '<script data-private-gimkit-join>(function(){' +
-        'document.addEventListener("click",function(event){' +
+        'window.__privateGimkitJoinBridge=1;' +
+        'document.addEventListener("mousedown",function(event){' +
         'var target=event.target;' +
         'if(!target||!target.closest)return;' +
         'var control=target.closest("div[type=secondary]");' +
         'if(!control||control.textContent.trim()!=="Join")return;' +
-        'var input=document.querySelector("input[placeholder=\\"Game Code\\"]");' +
+        'var input=document.querySelector("input");' +
         'if(!input||!input.value)return;' +
         'event.preventDefault();event.stopPropagation();' +
         'input.focus();' +
