@@ -19,17 +19,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(caches.delete("__dynamic$files"));
 });
 
-function encodeTarget(value) {
-  return encodeURIComponent(
-    value
-      .split("")
-      .map((character, index) =>
-        index % 2
-          ? String.fromCharCode(character.charCodeAt(0) ^ 2)
-          : character
-      )
-      .join("")
-  );
+function routeTarget(value) {
+  return self.__dynamic$config.prefix + "route?url=" + encodeURIComponent(value);
 }
 
 function decodeProxyPath(value) {
@@ -41,21 +32,6 @@ function decodeProxyPath(value) {
         : character
     )
     .join("");
-}
-
-function decodeRelativePath(value) {
-  return decodeURIComponent(value)
-    .split("")
-    .map((character, index) =>
-      index % 2 === 0
-        ? String.fromCharCode(character.charCodeAt(0) ^ 2)
-        : character
-    )
-    .join("");
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function targetOriginFor(requestUrl) {
@@ -79,16 +55,12 @@ function rewriteTargetHtml(response, requestUrl) {
   if (!type.toLowerCase().includes("text/html")) return response;
 
   return response.clone().text().then((html) => {
-    if (!/(?:gimkit\.com|gimkit\.net)/i.test(html)) {
-      return response;
-    }
-
     const prefix = self.__dynamic$config.prefix;
     const targetOrigin = targetOriginFor(requestUrl);
     let rewritten = html.replace(
       /(src|href|action|data)=(["'])(https?:\/\/(?:[^"']*\.)?(?:gimkit\.com|gimkit\.net)(?:\/[^"']*)?)\2/gi,
       (match, attribute, quote, url) =>
-        attribute + "=" + quote + prefix + encodeTarget(url) + quote
+        attribute + "=" + quote + routeTarget(url) + quote
     );
 
     // Gimkit emits root-relative asset URLs such as /assets/index.js. Those
@@ -103,47 +75,29 @@ function rewriteTargetHtml(response, requestUrl) {
             attribute +
             "=" +
             quote +
-            prefix +
-            encodeTarget(new URL(path, targetOrigin).href) +
+            routeTarget(new URL(path, targetOrigin).href) +
             quote
           );
         }
       );
 
-      // Dynamic rewrites some relative stylesheet links into short encoded
-      // paths. Turn those back into absolute target URLs before proxying.
+      // Dynamic rewrites target links into encoded proxy paths. Convert those
+      // to the explicit route so stylesheets and modules resolve reliably.
       const encodedLink = new RegExp(
         "(src|href|action|data)=([\"'])" +
-          escapeRegExp(prefix) +
+          prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
           "([^\"']+)\\2",
         "gi"
       );
       rewritten = rewritten.replace(
         encodedLink,
         (match, attribute, quote, rest) => {
-          try {
-            if (/^https?:/i.test(decodeProxyPath(rest))) return match;
-            const relative = decodeRelativePath(rest);
-            if (
-              !relative ||
-              relative.startsWith("/") ||
-              relative.startsWith("http") ||
-              !relative.includes(".") ||
-              /[\s"'<>]/.test(relative)
-            ) {
-              return match;
-            }
-            return (
-              attribute +
-              "=" +
-              quote +
-              prefix +
-              encodeTarget(new URL(relative, targetOrigin + "/").href) +
-              quote
-            );
-          } catch (_) {
+          if (rest.startsWith("route?url=") || rest.startsWith("work/")) {
             return match;
           }
+          const target = decodeProxyPath(rest);
+          if (!/^https?:/i.test(target)) return match;
+          return attribute + "=" + quote + routeTarget(target) + quote;
         }
       );
     }
@@ -176,10 +130,7 @@ function rewriteTargetAssetText(response, requestUrl) {
     let rewritten = text.replace(
       /(["'`])\/assets\/([^"'`\s]+)\1/g,
       (match, quote, path) =>
-        quote +
-        prefix +
-        encodeTarget(new URL("/assets/" + path, targetOrigin).href) +
-        quote
+        quote + routeTarget(new URL("/assets/" + path, targetOrigin).href) + quote
     );
 
     if (type.includes("text/css")) {
@@ -188,8 +139,7 @@ function rewriteTargetAssetText(response, requestUrl) {
         (match, quote, path) =>
           "url(" +
           quote +
-          prefix +
-          encodeTarget(new URL("/assets/" + path, targetOrigin).href) +
+          routeTarget(new URL("/assets/" + path, targetOrigin).href) +
           quote +
           ")"
       );
