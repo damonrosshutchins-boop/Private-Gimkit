@@ -31,6 +31,9 @@ your account banned. Use only code you understand and are authorized to run.
 
 ## Security note
 
+The Bare Worker only accepts Gimkit targets. Its CORS policy is intentionally
+public for the protocol, but it cannot be used to fetch arbitrary sites.
+
 This is a casual access gate, not server-side authentication. Anyone who can
 run JavaScript in the page, or write the same Cache Storage entry from the
 browser console, can bypass the gate. The password hash is public in the page

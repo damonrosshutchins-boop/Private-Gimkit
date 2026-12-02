@@ -100,6 +100,17 @@ function rewriteTargetHtml(response, requestUrl) {
         }
       );
 
+      // Inline target CSS can also contain root-relative assets.
+      rewritten = rewritten.replace(
+        /url\(\s*(["']?)\/assets\/([^"')]+)\1\s*\)/gi,
+        (match, quote, path) =>
+          "url(" +
+          quote +
+          routeTarget(new URL("/assets/" + path, targetOrigin).href) +
+          quote +
+          ")"
+      );
+
       // Dynamic rewrites target links into encoded proxy paths. Convert those
       // to the explicit route so stylesheets and modules resolve reliably.
       const encodedLink = new RegExp(
