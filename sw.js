@@ -170,7 +170,15 @@ function rewriteTargetHtml(response, requestUrl) {
         'new MutationObserver(wire).observe(document.documentElement,{childList:true,subtree:true});' +
         'wire();' +
         '})();</script>';
-      rewritten = rewritten.replace(/<\/body\s*>/i, bridge + "</body>");
+      const injector =
+        '<script src="' +
+        location.origin +
+        (self.__PRIVATE_GIMKIT_BASE__ || "/Private-Gimkit/") +
+        'injector.js?v=1" defer></script>';
+      rewritten = rewritten.replace(
+        /<\/body\s*>/i,
+        bridge + injector + "</body>"
+      );
     }
 
     const headers = new Headers(response.headers);
@@ -363,6 +371,14 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async function () {
       const config = self.__dynamic$config;
+      const base = self.__PRIVATE_GIMKIT_BASE__ || "/";
+      if (new URL(event.request.url).pathname === base + "injector.js") {
+        // This file belongs to the gateway, not the proxied target. A
+        // controlled page's subresource requests still reach this worker even
+        // when they are outside its navigation scope.
+        return fetch(event.request);
+      }
+
       const target = await requestedTarget(event.request);
       if (target && /^https?:\/\//i.test(target) && !allowedHost(target)) {
         return new Response("This proxy is limited to the configured target.", {
