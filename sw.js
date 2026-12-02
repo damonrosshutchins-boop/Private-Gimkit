@@ -32,6 +32,17 @@ function encodeTarget(value) {
   );
 }
 
+function decodeProxyPath(value) {
+  return decodeURIComponent(value)
+    .split("")
+    .map((character, index) =>
+      index % 2
+        ? String.fromCharCode(character.charCodeAt(0) ^ 2)
+        : character
+    )
+    .join("");
+}
+
 function targetOriginFor(requestUrl) {
   try {
     const config = self.__dynamic$config;
@@ -42,7 +53,7 @@ function targetOriginFor(requestUrl) {
       return target ? new URL(target).origin : null;
     }
     if (!rest || rest.startsWith("caches/")) return null;
-    return new URL(dynamic.url.decode(rest)).origin;
+    return new URL(decodeProxyPath(rest)).origin;
   } catch (_) {
     return null;
   }
