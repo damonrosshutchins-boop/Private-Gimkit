@@ -48,7 +48,8 @@ page for the vendor loader URL and a fixed, unlocked-only `valence-bundle.js`
 endpoint that fetches the free vendor bundle. `cheats.js` appends a one-time
 token to that loader iframe and presents the matching loader message with the
 vendor origin the bootstrap expects. The proxy host allowlist stays limited to
-Gimkit and its fonts.
+Gimkit's own hosts plus the cover-photo CDN its compatibility page requires; it
+cannot be used to browse other sites.
 
 ## Security note
 

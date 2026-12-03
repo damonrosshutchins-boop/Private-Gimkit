@@ -14,6 +14,8 @@
  */
 
 const VERSIONS = ["v1", "v2", "v3"];
+// Keep this list in sync with ALLOWED_HOSTS in sw.js; the service worker
+// rejects a host before it reaches this transport.
 const ALLOWED_REMOTE_HOSTS = [
   "gimkit.com",
   "gimkit.net",

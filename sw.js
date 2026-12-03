@@ -6,6 +6,8 @@ const dynamic = new Dynamic();
 const AUTH_CACHE = "private-gimkit-auth-v1";
 const AUTH_KEY = "private-gimkit-unlocked";
 const AUTH_TTL = 12 * 60 * 60 * 1000;
+// Keep this list in sync with ALLOWED_REMOTE_HOSTS in bare-worker/worker.js.
+// A host missing here is blocked before the worker ever sees it.
 const ALLOWED_HOSTS = [
   "gimkit.com",
   "gimkit.net",
