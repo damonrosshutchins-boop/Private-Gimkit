@@ -9,6 +9,10 @@ const AUTH_TTL = 12 * 60 * 60 * 1000;
 const ALLOWED_HOSTS = [
   "gimkit.com",
   "gimkit.net",
+  // Gimkit's realtime game servers live on per-game subdomains here. The join
+  // page checks HTTP reachability and then opens its gameplay WebSocket, so a
+  // missing entry makes Gimkit report that the network blocks its game servers.
+  "gimkitconnect.com",
   "fonts.googleapis.com",
   "fonts.gstatic.com",
 ];

@@ -5,15 +5,24 @@
  * https://github.com/tomphttp/specifications
  *
  * - Bare v2 is used by the bundled Ultraviolet client.
- * - Bare v3 is used by the bundled Dynamic client.
+ * - Bare v3 is used by the bundled Dynamic client for HTTP.
+ * - Bare v1 is used by the same Dynamic client for WebSockets; its /v1/
+ *   handshake carries the target in the Sec-WebSocket-Protocol header.
  *
  * The frontend is hosted on GitHub Pages, which cannot run the Node bare server,
- * so both protocol versions live in this one Worker.
+ * so every protocol version lives in this one Worker.
  */
 
-const VERSIONS = ["v2", "v3"];
-const ALLOWED_REMOTE_HOSTS = ["gimkit.com", "gimkit.net"];
-const BARE_PATH = /^\/v([23])(\/.*)?$/;
+const VERSIONS = ["v1", "v2", "v3"];
+const ALLOWED_REMOTE_HOSTS = [
+  "gimkit.com",
+  "gimkit.net",
+  // Gimkit's realtime game servers. Joining or hosting a game needs a secure
+  // WebSocket to a per-game subdomain here; without it Gimkit reports that the
+  // network is blocking its game servers.
+  "gimkitconnect.com",
+];
+const BARE_PATH = /^\/v([123])(\/.*)?$/;
 const SPLIT_HEADER_SIZE = 3000;
 const EMPTY_STATUS = new Set([101, 204, 205, 304]);
 const META_TTL_MS = 30_000;
@@ -66,6 +75,7 @@ const FORBIDDEN_REQUEST_HEADERS = new Set([
   "sec-websocket-key",
   "sec-websocket-version",
   "sec-websocket-extensions",
+  "sec-websocket-accept",
 ]);
 
 const DEFAULT_FORWARD_HEADERS = ["accept-encoding", "accept-language"];
@@ -583,6 +593,10 @@ function closeSocket(socket, code = 1000, reason = "closed") {
 function targetSocketHeaders(connectHeaders, forwardHeaders, request) {
   const headers = targetHeadersFrom(connectHeaders || {}, [], null);
   for (const name of forwardHeaders) {
+    if (typeof name !== "string") continue;
+    // The Worker performs the upstream handshake itself, so the browser's
+    // handshake headers must not be replayed onto the outbound request.
+    if (FORBIDDEN_REQUEST_HEADERS.has(name.toLowerCase())) continue;
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
@@ -666,6 +680,130 @@ async function tunnelSocketV2(request) {
   return new Response(null, {
     status: 101,
     headers: responseHeaders,
+    webSocket: client,
+  });
+}
+
+function v1SocketPayload(request) {
+  const protocols = splitList(request.headers.get("sec-websocket-protocol"));
+  if (!protocols.length || protocols[0] !== "bare" || protocols.length < 2) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(protocols.slice(1).join(",")));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Bare v1 WebSocket handshake used by the bundled Dynamic client:
+//   new WebSocket("wss://<worker>/v1/", ["bare", percentEncodedJson])
+// The JSON carries { remote: { protocol, host, port, path }, headers,
+// forward_headers }. The 101 selects "bare" and the socket then tunnels bytes.
+async function tunnelSocketV1(request) {
+  const meta = v1SocketPayload(request);
+  if (!meta || !meta.remote || typeof meta.remote !== "object") {
+    return new Response("The WebSocket handshake did not include a Bare payload.", {
+      status: 400,
+    });
+  }
+
+  const remote = meta.remote;
+  const protocol = remote.protocol;
+  if (protocol !== "ws:" && protocol !== "wss:") {
+    return new Response("Only ws and wss targets are supported", { status: 400 });
+  }
+
+  const port = String(remote.port || (protocol === "wss:" ? "443" : "80"));
+  if (!/^\d+$/.test(port)) {
+    return new Response("The WebSocket port was not a valid integer.", { status: 400 });
+  }
+
+  const path =
+    typeof remote.path === "string" && remote.path.length
+      ? remote.path
+      : "/";
+  let target;
+  try {
+    target = new URL(
+      `${protocol}//${remote.host}:${port}${path.startsWith("/") ? path : `/${path}`}`
+    );
+  } catch {
+    return new Response("The WebSocket target was not a valid URL.", { status: 400 });
+  }
+
+  try {
+    assertAllowedRemote(target);
+  } catch (error) {
+    return new Response(error.message, { status: 403 });
+  }
+
+  const headers = targetSocketHeaders(
+    meta.headers || {},
+    meta.forward_headers || meta.forwardHeaders || [],
+    request
+  );
+  headers.set("upgrade", "websocket");
+
+  const upstreamUrl = target.href.replace(/^ws/, "http");
+  let upstream;
+  try {
+    upstream = await fetch(upstreamUrl, {
+      headers,
+      method: "GET",
+      redirect: "manual",
+    });
+  } catch (error) {
+    return new Response(`The target could not be reached: ${error.message}`, {
+      status: 502,
+    });
+  }
+
+  const remoteSocket = upstream.webSocket;
+  if (!remoteSocket) {
+    return new Response("The target did not accept the WebSocket upgrade", {
+      status: 502,
+    });
+  }
+  remoteSocket.accept();
+
+  const pair = new WebSocketPair();
+  const client = pair[0];
+  const server = pair[1];
+  server.accept();
+
+  remoteSocket.addEventListener("message", (event) => {
+    try {
+      server.send(event.data);
+    } catch {
+      closeSocket(remoteSocket);
+    }
+  });
+  server.addEventListener("message", (event) => {
+    try {
+      remoteSocket.send(event.data);
+    } catch {
+      closeSocket(server);
+    }
+  });
+  remoteSocket.addEventListener("close", (event) =>
+    closeSocket(server, event.code, event.reason)
+  );
+  server.addEventListener("close", (event) =>
+    closeSocket(remoteSocket, event.code, event.reason)
+  );
+  remoteSocket.addEventListener("error", () =>
+    closeSocket(server, 1011, "remote error")
+  );
+  server.addEventListener("error", () =>
+    closeSocket(remoteSocket, 1011, "client error")
+  );
+
+  return new Response(null, {
+    status: 101,
+    headers: { "sec-websocket-protocol": "bare" },
     webSocket: client,
   });
 }
@@ -794,6 +932,20 @@ async function handle(request) {
   const version = match[1];
   const rest = match[2] || "/";
   const upgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket";
+
+  if (version === "1") {
+    if (rest === "/" || rest === "") {
+      if (!upgrade) {
+        return bareError(
+          400,
+          "BAD_REQUEST",
+          "Bare v1 only supports WebSocket upgrades here."
+        );
+      }
+      return tunnelSocketV1(request);
+    }
+    return bareError(404, "NOT_FOUND", "No Bare v1 endpoint lives at this path.");
+  }
 
   if (version === "2") {
     if (rest === "/ws-new-meta") return newWebSocketMetaV2(request);
