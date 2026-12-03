@@ -22,23 +22,33 @@ Push to `main`; `.github/workflows/pages.yml` rebuilds and deploys the Pages
 site. GitHub Pages must be set to **GitHub Actions** as its source. Deploy the
 Bare transport separately from `bare-worker/` with Wrangler.
 
-## Manual script injector
+## Valence cheat loader
 
-The proxied Gimkit page has a small **Inject JS** button. It opens a paste box;
-code runs only when the user presses **Run** or Ctrl/Cmd+Enter. Nothing is
-auto-run, and the repository does not contain the obfuscated Gimkit script
-supplied in chat.
+The old paste-and-run JavaScript injector is gone. The proxied Gimkit page now
+has a single **Valence** button. Nothing is loaded when the page opens: the
+button opens a warning dialog, and the user must tick the acknowledgement and
+press **Load Valence** before `valence.js` is requested.
 
-The first time the injector is opened in a browser, it shows a warning that the
-code runs unsandboxed with access to the proxied page and Gimkit session. The
-user must acknowledge it before the paste box opens. Only run code you wrote or
-fully trust. Running unauthorized scripts can violate Gimkit's rules and get
-your account banned.
+The warning is intentionally blunt. Valence is third-party cheat software from
+X-Network, not code written or audited by this project. Using cheats can get a
+Gimkit account **banned, reset, or permanently lost**, can wipe progress, and
+violates Gimkit's rules. Valence runs unsandboxed in the proxied page with access
+to the Gimkit session, and it loads remote code from `valence.x-network.lol`.
+Use a throwaway account, if you use it at all.
 
-The runner accepts browser scripts, including top-level `await` and `return`.
-Code with ES module syntax is executed as a blob module, so static/relative
-imports may be limited by normal browser module rules. CommonJS `require` is
-not available in browsers.
+The gateway serves `cheats.js` (the warning-gated button) and `valence.js` (the
+vendor-supplied bookmarklet body). `valence.js` is the free Valence script
+published on X-Network's Gimkit product page, with only the leading
+`javascript:` bookmarklet prefix removed. There is no longer any text area or
+arbitrary script runner in the proxy.
+
+The vendor's iframe loader only posts its bundle back to Gimkit origins. To make
+that same payload work through the proxy, `sw.js` serves a same-origin loader
+page for the vendor loader URL and a fixed, unlocked-only `valence-bundle.js`
+endpoint that fetches the free vendor bundle. `cheats.js` appends a one-time
+token to that loader iframe and presents the matching loader message with the
+vendor origin the bootstrap expects. The proxy host allowlist stays limited to
+Gimkit and its fonts.
 
 ## Security note
 
@@ -50,6 +60,8 @@ run JavaScript in the page, or write the same Cache Storage entry from the
 browser console, can bypass the gate. The password hash is public in the page
 source. Use a server-side login if the content needs real access control.
 
-The manual injector intentionally executes pasted JavaScript in the proxied
-page. Its warning and acknowledgement are guardrails, not a sandbox; a user who
-runs malicious code can expose their own session.
+The Valence loader intentionally runs third-party cheat code in the proxied
+page. The warning and checkbox are guardrails, not a sandbox. A user who loads
+Valence can expose their own Gimkit session, and cheating can result in account
+loss. Keep the script pinned to a known vendor build and review a new vendor
+build before replacing `valence.js`.

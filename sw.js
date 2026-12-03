@@ -53,6 +53,41 @@ function decodeProxyPath(value) {
     .join("");
 }
 
+function isValenceLoaderTarget(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.hostname === "valence.x-network.lol" &&
+      url.pathname === "/loader"
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function valenceLoaderPage() {
+  const base = self.__PRIVATE_GIMKIT_BASE__ || "/Private-Gimkit/";
+  const html =
+    '<!doctype html><meta charset="utf-8"><title>Valence loader</title>' +
+    '<script>(function(){' +
+    'var tier=new URLSearchParams(location.search).get("tier")==="pro"?"pro":"free";' +
+    'fetch("' +
+    base +
+    'valence-bundle.js",{cache:"no-store"})' +
+    '.then(function(response){if(!response.ok)throw new Error("HTTP "+response.status);return response.text();})' +
+    '.then(function(code){var token=new URLSearchParams(location.search).get("private_token")||"";parent.postMessage({valanceLoader:1,tier:tier,code:code,token:token},"*");})' +
+    '.catch(function(error){console.error("Valence loader:",error);try{if(parent.__privateGimkitValenceFailure)parent.__privateGimkitValenceFailure(error&&error.message?error.message:String(error));}catch(e){}});' +
+    '})();</script>';
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
 function targetOriginFor(requestUrl) {
   try {
     const config = self.__dynamic$config;
@@ -170,14 +205,18 @@ function rewriteTargetHtml(response, requestUrl) {
         'new MutationObserver(wire).observe(document.documentElement,{childList:true,subtree:true});' +
         'wire();' +
         '})();</script>';
-      const injector =
-        '<script src="' +
+      const gatewayBase =
+        self.__PRIVATE_GIMKIT_BASE__ || "/Private-Gimkit/";
+      const cheats =
+        '<script data-private-gimkit-cheats data-base="' +
+        gatewayBase +
+        '" src="' +
         location.origin +
-        (self.__PRIVATE_GIMKIT_BASE__ || "/Private-Gimkit/") +
-        'injector.js?v=2" defer></script>';
+        gatewayBase +
+        'cheats.js?v=1" defer></script>';
       rewritten = rewritten.replace(
         /<\/body\s*>/i,
-        bridge + injector + "</body>"
+        bridge + cheats + "</body>"
       );
     }
 
@@ -372,14 +411,51 @@ self.addEventListener("fetch", (event) => {
     (async function () {
       const config = self.__dynamic$config;
       const base = self.__PRIVATE_GIMKIT_BASE__ || "/";
-      if (new URL(event.request.url).pathname === base + "injector.js") {
-        // This file belongs to the gateway, not the proxied target. A
+      const pathname = new URL(event.request.url).pathname;
+      if (
+        pathname === base + "cheats.js" ||
+        pathname === base + "valence.js"
+      ) {
+        // These files belong to the gateway, not the proxied target. A
         // controlled page's subresource requests still reach this worker even
         // when they are outside its navigation scope.
         return fetch(event.request);
       }
 
+      if (pathname === base + "valence-bundle.js") {
+        // The vendor loader's iframe is replaced with a gateway page. That
+        // page fetches the full Valence bundle through this fixed endpoint so
+        // the bundle never needs the proxy's arbitrary-host allowlist.
+        if (!(await unlocked())) {
+          return new Response("Locked", {
+            status: 401,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          });
+        }
+        try {
+          const upstream = await fetch(
+            "https://valence.x-network.lol/free.valence.js",
+            { cache: "no-store" }
+          );
+          return new Response(upstream.body, {
+            status: upstream.status,
+            headers: {
+              "content-type": "application/javascript; charset=utf-8",
+              "cache-control": "no-store",
+            },
+          });
+        } catch (_) {
+          return new Response("Valence bundle could not be fetched.", {
+            status: 502,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          });
+        }
+      }
+
       const target = await requestedTarget(event.request);
+      if (target && isValenceLoaderTarget(target)) {
+        return valenceLoaderPage();
+      }
       if (target && /^https?:\/\//i.test(target) && !allowedHost(target)) {
         return new Response("This proxy is limited to the configured target.", {
           status: 403,
