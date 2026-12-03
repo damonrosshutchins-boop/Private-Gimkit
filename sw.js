@@ -13,6 +13,8 @@ const ALLOWED_HOSTS = [
   // page checks HTTP reachability and then opens its gameplay WebSocket, so a
   // missing entry makes Gimkit report that the network blocks its game servers.
   "gimkitconnect.com",
+  // Kit cover photos, checked by Gimkit's compatibility page.
+  "images.pexels.com",
   "fonts.googleapis.com",
   "fonts.gstatic.com",
 ];

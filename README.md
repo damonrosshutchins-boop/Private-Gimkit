@@ -52,11 +52,11 @@ Gimkit and its fonts.
 
 ## Security note
 
-The Bare Worker only accepts Gimkit targets: `gimkit.com`, `gimkit.net`, and
-`gimkitconnect.com` (the realtime game servers). Its CORS policy is intentionally
-public for the protocol, but it cannot be used to fetch arbitrary sites. The
-Worker serves Bare v2 and v3 for HTTP and Bare v1 for the WebSocket handshake
-that Dynamic's client uses.
+The Bare Worker only accepts Gimkit targets: `gimkit.com`, `gimkit.net`,
+`gimkitconnect.com` (the realtime game servers), and `images.pexels.com` (kit
+cover photos). Its CORS policy is intentionally public for the protocol, but it
+cannot be used to fetch arbitrary sites. The Worker serves Bare v2 and v3 for
+HTTP and Bare v1 for the WebSocket handshake that Dynamic's client uses.
 
 This is a casual access gate, not server-side authentication. Anyone who can
 run JavaScript in the page, or write the same Cache Storage entry from the

@@ -21,6 +21,9 @@ const ALLOWED_REMOTE_HOSTS = [
   // WebSocket to a per-game subdomain here; without it Gimkit reports that the
   // network is blocking its game servers.
   "gimkitconnect.com",
+  // Kit cover photos. Gimkit's compatibility check treats this as a required
+  // host, and its own images live here; exact host only, not all of pexels.com.
+  "images.pexels.com",
 ];
 const BARE_PATH = /^\/v([123])(\/.*)?$/;
 const SPLIT_HEADER_SIZE = 3000;
@@ -748,17 +751,25 @@ async function tunnelSocketV1(request) {
   headers.set("upgrade", "websocket");
 
   const upstreamUrl = target.href.replace(/^ws/, "http");
+  // Do not leave the browser stuck in CONNECTING when the game server accepts
+  // the request but never completes the upgrade.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   let upstream;
   try {
     upstream = await fetch(upstreamUrl, {
       headers,
       method: "GET",
       redirect: "manual",
+      signal: controller.signal,
     });
   } catch (error) {
     return new Response(`The target could not be reached: ${error.message}`, {
       status: 502,
     });
+  } finally {
+    // Once upgraded, the socket is independent of the fetch signal.
+    clearTimeout(timeout);
   }
 
   const remoteSocket = upstream.webSocket;
@@ -915,7 +926,7 @@ async function handle(request) {
         maintainer: { email: "private-gimkit@localhost" },
         project: {
           name: "private-gimkit-bare-worker",
-          description: "Bare v2/v3 transport for the private Gimkit frontend",
+          description: "Bare v1/v2/v3 transport for the private Gimkit frontend",
           version: "1.0.0",
           repository: "https://github.com/damonrosshutchins-boop/Private-Gimkit",
         },
